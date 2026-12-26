@@ -1,4 +1,4 @@
-const FORMULA_PREFIX_REGEX = /^[=+\-@\t\r]/;
+const FORMULA_PREFIX_REGEX = /^(?:\s*[=+\-@]|[\t\r\n])/;
 const NEEDS_QUOTING_REGEX = /[",\r\n]/;
 
 /**

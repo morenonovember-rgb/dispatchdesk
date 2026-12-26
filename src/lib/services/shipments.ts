@@ -99,6 +99,10 @@ export async function updateShipmentService(
     return input[k] !== undefined;
   });
 
+  const otherChangedFields = changedFields.filter(
+    (field) => field !== "status" && field !== "assigned_dispatcher_id",
+  );
+
   if (input.status !== undefined && input.status !== existing.status) {
     await repo.appendShipmentEvent(ctx, {
       shipment_id: id,
@@ -109,7 +113,9 @@ export async function updateShipmentService(
         to: updated.status,
       },
     });
-  } else if (
+  }
+
+  if (
     input.assigned_dispatcher_id !== undefined &&
     input.assigned_dispatcher_id !== existing.assigned_dispatcher_id
   ) {
@@ -124,12 +130,14 @@ export async function updateShipmentService(
         to: updated.assigned_dispatcher_id,
       },
     });
-  } else if (changedFields.length > 0) {
+  }
+
+  if (otherChangedFields.length > 0) {
     await repo.appendShipmentEvent(ctx, {
       shipment_id: id,
       event_type: "updated",
-      summary: `Shipment details updated (${changedFields.join(", ")}).`,
-      metadata: { changed_fields: changedFields },
+      summary: `Shipment details updated (${otherChangedFields.join(", ")}).`,
+      metadata: { changed_fields: otherChangedFields },
     });
   }
 

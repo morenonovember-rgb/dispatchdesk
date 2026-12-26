@@ -7,7 +7,7 @@ import {
 } from "@/lib/auth/rbac";
 import { getRepository } from "@/lib/repositories";
 import { demoGetProfile } from "@/lib/repositories/demo-repository";
-import { getAppMode } from "@/lib/supabase/config";
+import { getAppMode, isDemoMode } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { OrgRole } from "@/types/database";
 import type { OrgContext, SessionContext } from "@/types/domain";
@@ -30,7 +30,7 @@ export function buildSessionCookieOptions(
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    secure: process.env.NODE_ENV === "production",
+    secure: process.env.NODE_ENV === "production" && !isDemoMode(),
   };
   if (maxAgeSeconds !== undefined) {
     options.maxAge = maxAgeSeconds;
