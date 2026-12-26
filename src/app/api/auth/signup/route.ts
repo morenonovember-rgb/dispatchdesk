@@ -34,6 +34,9 @@ export async function POST(req: Request) {
     const body = await parseJsonBody(req, signupSchema);
     const repo = getRepository();
 
+    const defaultOrgName =
+      body.organization_name?.trim() || `${body.full_name.trim()}'s Workspace`;
+
     if (mode === "demo") {
       const profile = demoAuthRegister({
         email: body.email,
@@ -42,24 +45,22 @@ export async function POST(req: Request) {
       });
 
       const organizations: OrganizationWithRole[] = [];
-      if (body.organization_name) {
-        const baseSlug = slugifyOrgName(body.organization_name);
-        let org: OrganizationWithRole;
-        try {
-          org = await repo.createOrganization(
-            profile.id,
-            body.organization_name,
-            baseSlug,
-          );
-        } catch {
-          org = await repo.createOrganization(
-            profile.id,
-            body.organization_name,
-            `${baseSlug}-${randomUUID().slice(0, 6)}`,
-          );
-        }
-        organizations.push(org);
+      const baseSlug = slugifyOrgName(defaultOrgName);
+      let org: OrganizationWithRole;
+      try {
+        org = await repo.createOrganization(
+          profile.id,
+          defaultOrgName,
+          baseSlug,
+        );
+      } catch {
+        org = await repo.createOrganization(
+          profile.id,
+          defaultOrgName,
+          `${baseSlug}-${randomUUID().slice(0, 6)}`,
+        );
       }
+      organizations.push(org);
 
       const activeOrganization = organizations[0] ?? null;
       const session: SessionContext = {
@@ -86,6 +87,8 @@ export async function POST(req: Request) {
           activeOrganization.id,
           buildSessionCookieOptions(ONE_WEEK_SECONDS),
         );
+      } else {
+        res.cookies.set(ACTIVE_ORG_COOKIE, "", buildSessionCookieOptions(0));
       }
       return res;
     }
@@ -106,19 +109,20 @@ export async function POST(req: Request) {
     }
 
     const organizations: OrganizationWithRole[] = [];
-    if (data.session && body.organization_name) {
-      const baseSlug = slugifyOrgName(body.organization_name);
+    const requiresEmailConfirmation = !data.session;
+    if (data.session) {
+      const baseSlug = slugifyOrgName(defaultOrgName);
       try {
         const org = await repo.createOrganization(
           data.user.id,
-          body.organization_name,
+          defaultOrgName,
           baseSlug,
         );
         organizations.push(org);
       } catch {
         const org = await repo.createOrganization(
           data.user.id,
-          body.organization_name,
+          defaultOrgName,
           `${baseSlug}-${randomUUID().slice(0, 6)}`,
         );
         organizations.push(org);
@@ -126,7 +130,7 @@ export async function POST(req: Request) {
     }
 
     const activeOrganization = organizations[0] ?? null;
-    const session: SessionContext = {
+    const session: SessionContext & { requires_email_confirmation?: boolean } = {
       mode: "supabase",
       user: {
         id: data.user.id,
@@ -136,6 +140,7 @@ export async function POST(req: Request) {
       },
       organizations,
       activeOrganization,
+      ...(requiresEmailConfirmation ? { requires_email_confirmation: true } : {}),
     };
 
     const res = jsonOk(session, 201);
@@ -145,6 +150,8 @@ export async function POST(req: Request) {
         activeOrganization.id,
         buildSessionCookieOptions(ONE_WEEK_SECONDS),
       );
+    } else {
+      res.cookies.set(ACTIVE_ORG_COOKIE, "", buildSessionCookieOptions(0));
     }
     return res;
   } catch (err) {

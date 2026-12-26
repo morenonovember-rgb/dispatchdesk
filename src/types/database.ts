@@ -284,6 +284,19 @@ export interface Database {
         Args: { p_name: string; p_slug: string };
         Returns: Database["public"]["Tables"]["organizations"]["Row"];
       };
+      invite_organization_member_by_email: {
+        Args: { p_org_id: string; p_email: string; p_role: OrgRole };
+        Returns: Array<{
+          id: string;
+          organization_id: string;
+          user_id: string;
+          role: OrgRole;
+          created_at: string;
+          email: string;
+          full_name: string | null;
+          avatar_url: string | null;
+        }>;
+      };
     };
     Enums: {
       org_role: OrgRole;

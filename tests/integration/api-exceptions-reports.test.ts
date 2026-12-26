@@ -29,7 +29,10 @@ import { PATCH as patchException } from "@/app/api/exceptions/[id]/route";
 import { GET as exportReportsCsv } from "@/app/api/reports/export/route";
 import { GET as getReportOverview } from "@/app/api/reports/overview/route";
 import { POST as createShipment } from "@/app/api/shipments/route";
-import { GET as getShipment } from "@/app/api/shipments/[id]/route";
+import {
+  GET as getShipment,
+  PATCH as patchShipment,
+} from "@/app/api/shipments/[id]/route";
 import { GET as getTimeline } from "@/app/api/shipments/[id]/timeline/route";
 
 const APEX_BOOKED_SHIPMENT_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddd09";
@@ -204,5 +207,44 @@ describe("Exceptions & Reports API integration", () => {
     expect(csv).toContain("'+SUM(1,2)");
     expect(csv).toContain("'@cmd|calc");
     expect(csv).not.toContain("\r\n=HYPERLINK(");
+  });
+
+  it("keeps exception_rate <= 100 when exceptions exist on shipments outside the report cohort", async () => {
+    const res = await getReportOverview(
+      new Request("http://localhost/api/reports/overview?days=7"),
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.data.exception_rate).toBeGreaterThanOrEqual(0);
+    expect(json.data.exception_rate).toBeLessThanOrEqual(100);
+  });
+
+  it("emits both status_changed and updated events on multi-field shipment PATCH", async () => {
+    const patchRes = await patchShipment(
+      new Request(`http://localhost/api/shipments/${APEX_BOOKED_SHIPMENT_ID}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: "in_transit",
+          carrier_name: "Updated Express Carrier",
+        }),
+      }),
+      { params: Promise.resolve({ id: APEX_BOOKED_SHIPMENT_ID }) },
+    );
+    expect(patchRes.status).toBe(200);
+
+    const timelineRes = await getTimeline(
+      new Request(
+        `http://localhost/api/shipments/${APEX_BOOKED_SHIPMENT_ID}/timeline`,
+      ),
+      { params: Promise.resolve({ id: APEX_BOOKED_SHIPMENT_ID }) },
+    );
+    expect(timelineRes.status).toBe(200);
+    const timelineJson = await timelineRes.json();
+    const eventTypes = (timelineJson.data as Array<{ event_type: string }>).map(
+      (e) => e.event_type,
+    );
+    expect(eventTypes).toContain("status_changed");
+    expect(eventTypes).toContain("updated");
   });
 });

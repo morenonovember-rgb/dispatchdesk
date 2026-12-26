@@ -52,10 +52,22 @@ function mapSupabaseError(err: PostgrestErrorShape, fallbackMsg: string): never 
   if (err.code === "23503") {
     throw new BadRequestError("Referenced record does not exist or is not accessible.");
   }
-  if (err.code === "PGRST116") {
-    throw new NotFoundError("Resource not found.");
+  if (err.code === "PGRST116" || err.code === "P0002") {
+    throw new NotFoundError(err.message || "Resource not found.");
   }
   throw new BadRequestError(err.message || fallbackMsg);
+}
+
+/**
+ * Strips PostgREST filter syntax characters and escapes SQL LIKE wildcards
+ * before interpolating user input into `.or()` or `.ilike()` expressions.
+ */
+export function sanitizePostgrestSearchTerm(raw: string): string {
+  return raw
+    .replaceAll(/[(),*"\\]/g, " ")
+    .replaceAll(/[%_]/g, "\\$&")
+    .replaceAll(/\s+/g, " ")
+    .trim();
 }
 
 function parseAddress(json: Json): Address {
@@ -209,46 +221,40 @@ export class SupabaseDispatchRepository implements DispatchRepository {
     const supabase = await createSupabaseServerClient();
     const normalizedEmail = email.trim().toLowerCase();
 
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("id, email, full_name, avatar_url")
-      .eq("email", normalizedEmail)
-      .maybeSingle();
+    const { data, error } = await supabase.rpc(
+      "invite_organization_member_by_email",
+      {
+        p_org_id: ctx.organizationId,
+        p_email: normalizedEmail,
+        p_role: role,
+      },
+    );
 
-    if (profileError) {
-      mapSupabaseError(profileError, "Failed to look up user profile.");
-    }
-
-    if (!profile) {
-      throw new NotFoundError(
-        "No registered user found with that email address. Ask them to sign up first.",
-      );
-    }
-
-    const { data: inserted, error: insertError } = await supabase
-      .from("organization_members")
-      .insert({
-        organization_id: ctx.organizationId,
-        user_id: profile.id,
-        role,
-      })
-      .select("*")
-      .single();
-
-    if (insertError || !inserted) {
-      if (insertError) {
-        mapSupabaseError(insertError, "Failed to add organization member.");
+    if (error) {
+      if (error.code === "P0002") {
+        throw new NotFoundError(
+          "No registered user found with that email address. Ask them to sign up first.",
+        );
       }
+      mapSupabaseError(error, "Failed to add organization member.");
+    }
+
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row) {
       throw new BadRequestError("Failed to add organization member.");
     }
 
     return {
-      ...inserted,
+      id: row.id,
+      organization_id: row.organization_id,
+      user_id: row.user_id,
+      role: row.role,
+      created_at: row.created_at,
       profile: {
-        id: profile.id,
-        email: profile.email,
-        full_name: profile.full_name,
-        avatar_url: profile.avatar_url,
+        id: row.user_id,
+        email: row.email,
+        full_name: row.full_name,
+        avatar_url: row.avatar_url,
       },
     };
   }
@@ -368,13 +374,18 @@ export class SupabaseDispatchRepository implements DispatchRepository {
       req = req.eq("status", query.status);
     }
     if (query.carrier) {
-      req = req.ilike("carrier_name", `%${query.carrier.trim()}%`);
+      const carrier = sanitizePostgrestSearchTerm(query.carrier);
+      if (carrier) {
+        req = req.ilike("carrier_name", `%${carrier}%`);
+      }
     }
     if (query.search) {
-      const term = query.search.trim().replaceAll(",", " ");
-      req = req.or(
-        `tracking_number.ilike.%${term}%,reference_code.ilike.%${term}%,carrier_name.ilike.%${term}%,shipper_name.ilike.%${term}%,consignee_name.ilike.%${term}%`,
-      );
+      const term = sanitizePostgrestSearchTerm(query.search);
+      if (term) {
+        req = req.or(
+          `tracking_number.ilike.%${term}%,reference_code.ilike.%${term}%,carrier_name.ilike.%${term}%,shipper_name.ilike.%${term}%,consignee_name.ilike.%${term}%`,
+        );
+      }
     }
 
     const { data, count, error } = await req;
@@ -672,8 +683,10 @@ export class SupabaseDispatchRepository implements DispatchRepository {
       req = req.eq("shipment_id", query.shipment_id);
     }
     if (query.search) {
-      const term = query.search.trim().replaceAll(",", " ");
-      req = req.or(`title.ilike.%${term}%,description.ilike.%${term}%`);
+      const term = sanitizePostgrestSearchTerm(query.search);
+      if (term) {
+        req = req.or(`title.ilike.%${term}%,description.ilike.%${term}%`);
+      }
     }
 
     const { data, count, error } = await req;

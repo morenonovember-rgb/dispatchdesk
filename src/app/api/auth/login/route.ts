@@ -106,6 +106,8 @@ export async function POST(req: Request) {
         activeOrganization.id,
         buildSessionCookieOptions(ONE_WEEK_SECONDS),
       );
+    } else {
+      res.cookies.set(ACTIVE_ORG_COOKIE, "", buildSessionCookieOptions(0));
     }
     return res;
   } catch (err) {

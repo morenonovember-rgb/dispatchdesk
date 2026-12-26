@@ -132,8 +132,12 @@ export async function getReportOverviewService(
     typeCounts.set(type, 0);
   }
 
+  const shipmentById = new Map(shipments.map((s) => [s.id, s]));
+
   for (const exc of exceptions) {
-    shipmentIdsWithExceptions.add(exc.shipment_id);
+    if (shipmentById.has(exc.shipment_id)) {
+      shipmentIdsWithExceptions.add(exc.shipment_id);
+    }
     if (OPEN_EXCEPTION_STATUSES.has(exc.status)) {
       openExceptions += 1;
       if (exc.severity === "critical") {
@@ -170,7 +174,6 @@ export async function getReportOverviewService(
   })).filter((entry) => entry.count > 0);
 
   // Carrier performance metrics
-  const shipmentById = new Map(shipments.map((s) => [s.id, s]));
   const carrierMap = new Map<
     string,
     {

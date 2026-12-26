@@ -23,11 +23,15 @@ export default function SignupPage() {
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmationMessage, setConfirmationMessage] = useState<string | null>(
+    null,
+  );
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitting(true);
     setError(null);
+    setConfirmationMessage(null);
 
     try {
       const response = await fetch("/api/auth/signup", {
@@ -45,6 +49,16 @@ export default function SignupPage() {
         const body = (await response.json().catch(() => null)) as ApiError | null;
         setError(
           body?.error?.message ?? "Could not create your account. Please review the form and try again.",
+        );
+        return;
+      }
+
+      const body = (await response.json().catch(() => null)) as {
+        data?: { requires_email_confirmation?: boolean };
+      } | null;
+      if (body?.data?.requires_email_confirmation) {
+        setConfirmationMessage(
+          `Account created for ${email.trim()}. Please check your email and confirm your address before signing in.`,
         );
         return;
       }
@@ -71,6 +85,22 @@ export default function SignupPage() {
       <CardContent className="space-y-4">
         {error && (
           <ErrorBanner message={error} onDismiss={() => setError(null)} />
+        )}
+        {confirmationMessage && (
+          <div
+            role="status"
+            className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+          >
+            <p>{confirmationMessage}</p>
+            <p className="mt-2">
+              <Link
+                href="/login"
+                className="font-medium text-emerald-900 underline"
+              >
+                Return to sign in
+              </Link>
+            </p>
+          </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">

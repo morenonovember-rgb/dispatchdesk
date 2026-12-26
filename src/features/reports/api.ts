@@ -52,7 +52,7 @@ export async function fetchRecentShipments(): Promise<
 export async function fetchUrgentExceptions(): Promise<
   PaginatedResult<DeliveryException>
 > {
-  const res = await fetch("/api/exceptions?page=1&pageSize=5", {
+  const res = await fetch("/api/exceptions?page=1&pageSize=20", {
     method: "GET",
     cache: "no-store",
   });

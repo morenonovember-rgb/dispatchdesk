@@ -75,7 +75,11 @@ export function DashboardOverviewClient({
       ]);
       setOverview(overviewData);
       setRecentShipments(shipmentsData.items);
-      setUrgentExceptions(exceptionsData.items);
+      setUrgentExceptions(
+        exceptionsData.items
+          .filter((exc) => exc.status !== "resolved")
+          .slice(0, 5),
+      );
     } catch (err: unknown) {
       setError(
         err instanceof Error

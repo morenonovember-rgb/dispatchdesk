@@ -15,6 +15,7 @@ import {
   canManageMembers,
   canManageShipments,
 } from "@/lib/auth/rbac";
+import { sanitizePostgrestSearchTerm } from "@/lib/repositories/supabase-repository";
 import { sanitizeCsvCell, toCsv } from "@/lib/utils/csv";
 import type { OrgRole } from "@/types/database";
 
@@ -223,6 +224,12 @@ describe("CSV formula injection neutralization and RFC 4180 escaping", () => {
     expect(sanitizeCsvCell("line1\r\nline2")).toBe('"line1\r\nline2"');
   });
 
+  it("prefixes dangerous formula starters even with leading whitespace or newlines", () => {
+    expect(sanitizeCsvCell(" =SUM(1,2)")).toBe('"\' =SUM(1,2)"');
+    expect(sanitizeCsvCell("  +cmd")).toBe("'  +cmd");
+    expect(sanitizeCsvCell("\n=1+1")).toBe('"\'\n=1+1"');
+  });
+
   it("serializes null/undefined as empty string and joins with CRLF", () => {
     expect(sanitizeCsvCell(null)).toBe("");
     expect(sanitizeCsvCell(undefined)).toBe("");
@@ -240,6 +247,16 @@ describe("CSV formula injection neutralization and RFC 4180 escaping", () => {
         'APX-2,"Normal, Shipper"',
       ].join("\r\n"),
     );
+  });
+});
+
+describe("PostgREST search term sanitization", () => {
+  it("strips filter-syntax characters and escapes LIKE wildcards", () => {
+    expect(
+      sanitizePostgrestSearchTerm('APX,status.eq.delivered),("foo*bar\\baz'),
+    ).toBe("APX status.eq.delivered foo bar baz");
+    expect(sanitizePostgrestSearchTerm("100%_match")).toBe("100\\%\\_match");
+    expect(sanitizePostgrestSearchTerm("(),*\"\\")).toBe("");
   });
 });
 

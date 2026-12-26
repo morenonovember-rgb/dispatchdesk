@@ -440,6 +440,27 @@ describe("Static SQL migration audit", () => {
     expect(compositeFkMatches).not.toBeNull();
     expect(compositeFkMatches!.length).toBeGreaterThanOrEqual(2);
   });
+
+  it("defines invite_organization_member_by_email with pinned search_path and revoked PUBLIC execute", () => {
+    expect(rlsLower).toContain(
+      "create or replace function public.invite_organization_member_by_email(",
+    );
+    expect(rlsLower).toContain(
+      "revoke all on function public.invite_organization_member_by_email(uuid, text, public.org_role) from public;",
+    );
+    expect(rlsLower).toContain(
+      "grant execute on function public.invite_organization_member_by_email(uuid, text, public.org_role) to authenticated;",
+    );
+  });
+
+  it("requires non-null auth.uid() attribution on INSERT policies", () => {
+    expect(rlsLower).toContain("and created_by = auth.uid()");
+    expect(rlsLower).toContain("and reported_by = auth.uid()");
+    expect(rlsLower).toContain("and actor_id = auth.uid()");
+    expect(rlsLower).not.toContain("created_by is null or created_by = auth.uid()");
+    expect(rlsLower).not.toContain("reported_by is null or reported_by = auth.uid()");
+    expect(rlsLower).not.toContain("actor_id is null or actor_id = auth.uid()");
+  });
 });
 
 describe("Static credential hygiene audit", () => {

@@ -126,7 +126,16 @@ export default function LoginPage() {
         return;
       }
 
-      router.push("/");
+      const nextParam = new URLSearchParams(window.location.search).get("next");
+      const safeNext =
+        nextParam &&
+        nextParam.startsWith("/") &&
+        !nextParam.startsWith("//") &&
+        !nextParam.startsWith("/\\")
+          ? nextParam
+          : "/";
+
+      router.push(safeNext);
       router.refresh();
     } catch {
       setError("Unable to reach the authentication server. Please try again.");

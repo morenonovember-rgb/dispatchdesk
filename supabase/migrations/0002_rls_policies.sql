@@ -87,6 +87,69 @@ begin
 end;
 $$;
 
+create or replace function public.invite_organization_member_by_email(
+  p_org_id uuid,
+  p_email text,
+  p_role public.org_role
+)
+returns table (
+  id uuid,
+  organization_id uuid,
+  user_id uuid,
+  role public.org_role,
+  created_at timestamptz,
+  email text,
+  full_name text,
+  avatar_url text
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_actor_id uuid := auth.uid();
+  v_profile public.profiles;
+  v_member public.organization_members;
+begin
+  if v_actor_id is null then
+    raise exception 'Authentication required' using errcode = '42501';
+  end if;
+
+  if not public.has_org_role(p_org_id, array['owner', 'admin']::public.org_role[]) then
+    raise exception 'Only owners and admins can invite members' using errcode = '42501';
+  end if;
+
+  if p_role = 'owner' and not public.has_org_role(p_org_id, array['owner']::public.org_role[]) then
+    raise exception 'Only an owner can assign the owner role' using errcode = '42501';
+  end if;
+
+  select p.*
+    into v_profile
+    from public.profiles p
+   where lower(p.email) = lower(trim(p_email))
+   limit 1;
+
+  if not found then
+    raise exception 'No registered user found with that email address' using errcode = 'P0002';
+  end if;
+
+  insert into public.organization_members (organization_id, user_id, role)
+  values (p_org_id, v_profile.id, p_role)
+  returning * into v_member;
+
+  return query
+  select
+    v_member.id,
+    v_member.organization_id,
+    v_member.user_id,
+    v_member.role,
+    v_member.created_at,
+    v_profile.email,
+    v_profile.full_name,
+    v_profile.avatar_url;
+end;
+$$;
+
 revoke all on function public.is_org_member(uuid) from public;
 grant execute on function public.is_org_member(uuid) to authenticated;
 
@@ -95,6 +158,9 @@ grant execute on function public.has_org_role(uuid, public.org_role[]) to authen
 
 revoke all on function public.create_organization_with_owner(text, text) from public;
 grant execute on function public.create_organization_with_owner(text, text) to authenticated;
+
+revoke all on function public.invite_organization_member_by_email(uuid, text, public.org_role) from public;
+grant execute on function public.invite_organization_member_by_email(uuid, text, public.org_role) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- organizations policies
@@ -232,7 +298,7 @@ create policy shipments_insert_dispatcher
   to authenticated
   with check (
     public.has_org_role(organization_id, array['owner', 'admin', 'dispatcher']::public.org_role[])
-    and (created_by is null or created_by = auth.uid())
+    and created_by = auth.uid()
   );
 
 drop policy if exists shipments_update_dispatcher on public.shipments;
@@ -268,7 +334,7 @@ create policy exceptions_insert_dispatcher
   to authenticated
   with check (
     public.has_org_role(organization_id, array['owner', 'admin', 'dispatcher']::public.org_role[])
-    and (reported_by is null or reported_by = auth.uid())
+    and reported_by = auth.uid()
   );
 
 drop policy if exists exceptions_update_dispatcher on public.delivery_exceptions;
@@ -304,7 +370,7 @@ create policy shipment_events_insert_dispatcher
   to authenticated
   with check (
     public.has_org_role(organization_id, array['owner', 'admin', 'dispatcher']::public.org_role[])
-    and (actor_id is null or actor_id = auth.uid())
+    and actor_id = auth.uid()
   );
 
 -- Intentionally NO UPDATE or DELETE policies on public.shipment_events.
